@@ -4,10 +4,12 @@ import { RACES, SLOTS, SCHEMES, dressSpec, readyPose, firstLook, outfitPalette, 
 
 const $ = id => document.getElementById(id);
 const wide = matchMedia('(min-width:900px) and (min-height:561px)'), touch = matchMedia('(hover:none)');
-/* bring the start of a list back into view: the library scrolls by itself on a computer, the page does on a phone */
-function toTop(id){
+/* bring the start of a list (or of the whole tab) back into view: the library scrolls by itself on a computer, the page does on a phone, under the colours that stay put there */
+function toTop(all){
   if (wide.matches) return $('lib').scrollTo({ top: 0 });
-  const side = $('room').offsetHeight > innerHeight * .9, y = $(id).getBoundingClientRect().top + scrollY - (side ? 0 : $('room').offsetHeight) - 6; if (scrollY > y) scrollTo({ top: y });
+  const col = $(tab === 'sets' ? 'scol' : 'f-col'), side = $('room').offsetHeight > innerHeight * .9;
+  const y = scrollY + (all ? $('top').getBoundingClientRect().top - (side ? 0 : $('room').offsetHeight) - 6 : $('c-' + tab).lastElementChild.getBoundingClientRect().top - parseFloat(getComputedStyle(col).top) - col.offsetHeight);
+  if (scrollY > y) scrollTo({ top: y });
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ls = { get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -119,7 +121,7 @@ function choose(s, keepView){
 function lookAt(v){ stage.look(v); $('turn').textContent = v === 'cape' || v === 'back' ? 'Front' : 'Back'; }
 $('turn').onclick = () => { if (!stage) return; const b = $('turn').textContent === 'Back'; lookAt(b ? 'back' : 'full'); };
 for (const id of ['sl', 'sr']){
-  $(id).onclick = e => { const b = e.target.closest('.slot'); if (b){ setTab('looks'); choose(sel === b.dataset.s ? null : b.dataset.s); toTop('f-slot'); } };
+  $(id).onclick = e => { const b = e.target.closest('.slot'); if (b){ setTab('looks'); choose(sel === b.dataset.s ? null : b.dataset.s); toTop(); } };
   $(id).oncontextmenu = e => { const b = e.target.closest('.slot.full'); if (b){ e.preventDefault(); takeOff(b.dataset.s); } };
 }
 $('pal').onclick = e => { const b = e.target.closest('button'); if (b){ setTab('looks'); setExact(b.dataset.h); } };
@@ -132,7 +134,7 @@ const clsSelect = (id, v) => `<select id="${id}" aria-label="Class"><option valu
 const flip = (set, v) => set.has(v) ? set.delete(v) : set.add(v);
 function buildFilters(){
   $('f-slot').innerHTML = [['', 'All'], ...[...LEFT, ...RIGHT].map(s => [s, s])].map(([s, n]) => chip(n, !s, `data-s="${s}"`)).join('');
-  $('f-slot').onclick = e => { const b = e.target.closest('.chip'); if (b) choose(b.dataset.s || null); };
+  $('f-slot').onclick = e => { const b = e.target.closest('.chip'); if (b){ choose(b.dataset.s || null); toTop(); } };
   $('f-col').innerHTML = Object.keys(COLORS).map(n => sw(n)).join('') + '<label class="chip">Exact <input type="color" id="pick" value="#2c62c9" aria-label="Match an exact colour"></label>';
   $('f-col').onclick = e => { const b = e.target.closest('.sw'); if (!b) return; flip(f.col, b.dataset.c); b.setAttribute('aria-pressed', f.col.has(b.dataset.c)); refilter(); };
   $('pick').onchange = e => setExact(e.target.value);
@@ -149,15 +151,15 @@ function buildFilters(){
   const lvChips = () => $('filters').querySelectorAll('[data-a]').forEach(c => c.setAttribute('aria-pressed', +c.dataset.a === f.lv[0] && +c.dataset.b === f.lv[1]));
   $('filters').querySelectorAll('[data-a]').forEach(c => c.onclick = () => { f.lv = [+c.dataset.a, +c.dataset.b]; [$('lvmin').value, $('lvmax').value] = f.lv; lvChips(); refilter(); });
   let lt; for (const id of ['lvmin', 'lvmax']) $(id).oninput = () => { clearTimeout(lt); lt = setTimeout(() => { const n = (v, d) => Math.max(1, Math.min(70, +v || d)); f.lv = [n($('lvmin').value, 1), n($('lvmax').value, 70)].sort((a, b) => a - b); lvChips(); refilter(); }, 300); };
-  $('freset').onclick = () => { for (const k of ['kind', 'col', 'q', 'src']) f[k].clear(); f.cls = f.mark = ''; f.lv = [1, 70]; f.exact = null; const open = !$('filters').hidden; buildFilters(); $('filters').hidden = !open; choose(sel, true); };
+  $('freset').onclick = () => { for (const k of ['kind', 'col', 'q', 'src']) f[k].clear(); f.cls = f.mark = ''; f.lv = [1, 70]; f.exact = null; const open = !$('filters').hidden; buildFilters(); $('filters').hidden = !open; choose(sel, true); toTop(); };
   $('fopen').onclick = () => { const h = $('filters').hidden = !$('filters').hidden; $('fopen').setAttribute('aria-expanded', !h); };
 }
-const refilter = () => { limit = PAGE; apply(); };
-function setExact(h){ f.exact = h; refilter(); toTop('f-slot'); }
+const refilter = () => { limit = PAGE; apply(); toTop(); };
+function setExact(h){ f.exact = h; refilter(); }
 $('pill').onclick = () => { f.exact = null; refilter(); };
-$('sort').onchange = e => { f.sort = e.target.value; apply(); };
+$('sort').onchange = e => { f.sort = e.target.value; refilter(); };
 $('more').onclick = () => { limit += PAGE; draw(); };
-let qt; $('q').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { f.text = e.target.value.trim().toLowerCase(); limit = PAGE; tab === 'sets' ? drawSets() : (tab !== 'looks' && setTab('looks'), apply()); }, 120); };
+let qt; $('q').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { f.text = e.target.value.trim().toLowerCase(); limit = PAGE; tab === 'sets' ? drawSets() : (tab !== 'looks' && setTab('looks'), apply()); if (wide.matches) toTop(); }, 120); };
 
 /* how well a look suits the rest of the outfit: colours first, then pieces of the same set or family */
 function suitor(slot, slots = outfit.slots){
@@ -263,10 +265,11 @@ function redrawFits(){ document.querySelectorAll('.fit img').forEach(im => im._s
 const sf = { k: '', c: '', col: new Set() }; let setLimit = 48;
 const toSlots = p => { let o = {}; for (const [, a] of Object.entries(p)){ const r = byA.get(a); if (r) o = put(o, r, r.slot === 'One-hand' ? (o['Main hand'] ? 'Off hand' : 'Main hand') : undefined); } return o; };
 function buildSets(){
-  $('p-sets').innerHTML = `<div class="scroll" id="sk">${['', ...ARMOR].map(k => chip(k || 'All sets', !k, `data-v="${k}"`)).join('')}${clsSelect('scls', '')}</div><div class="scroll" id="scol">${Object.keys(COLORS).map(n => sw(n)).join('')}</div><div id="say"><h2 id="scount"></h2></div><div class="fits" id="sgrid"></div><button class="big" id="smore" type="button">Show more</button>`;
-  $('sk').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; sf.k = b.dataset.v; $('sk').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); setLimit = 48; drawSets(); };
-  $('scls').onchange = e => { sf.c = e.target.value; setLimit = 48; drawSets(); };
-  $('scol').onclick = e => { const b = e.target.closest('.sw'); if (!b) return; flip(sf.col, b.dataset.c); b.setAttribute('aria-pressed', sf.col.has(b.dataset.c)); setLimit = 48; drawSets(); };
+  $('c-sets').innerHTML = `<div class="scroll" id="sk">${['', ...ARMOR].map(k => chip(k || 'All sets', !k, `data-v="${k}"`)).join('')}${clsSelect('scls', '')}</div><div class="scroll" id="scol">${Object.keys(COLORS).map(n => sw(n)).join('')}</div><div class="say"><h2 id="scount"></h2></div>`;
+  $('p-sets').innerHTML = `<div class="fits" id="sgrid"></div><button class="big" id="smore" type="button">Show more</button>`;
+  $('sk').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; sf.k = b.dataset.v; $('sk').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); setLimit = 48; drawSets(); toTop(); };
+  $('scls').onchange = e => { sf.c = e.target.value; setLimit = 48; drawSets(); toTop(); };
+  $('scol').onclick = e => { const b = e.target.closest('.sw'); if (!b) return; flip(sf.col, b.dataset.c); b.setAttribute('aria-pressed', sf.col.has(b.dataset.c)); setLimit = 48; drawSets(); toTop(); };
   $('smore').onclick = () => { setLimit += 48; drawSets(); };
 }
 function drawSets(){
@@ -359,7 +362,7 @@ async function askClaude(){
 let db = null, uid = null, storeNote = 'Outfits are saved in this browser.';
 const col = () => db.collection('data/users/' + uid + '/outfits'), markDoc = () => db.collection('data/users/' + uid + '/marks').doc('looks');
 function buildSaved(){
-  $('p-saved').innerHTML = `<div id="say"><h2>${saved.length ? `${saved.length} saved outfit${saved.length > 1 ? 's' : ''}` : 'No saved outfits yet'}</h2><button class="chip" type="button" id="snew">Start a new outfit</button></div>
+  $('p-saved').innerHTML = `<div class="say"><h2>${saved.length ? `${saved.length} saved outfit${saved.length > 1 ? 's' : ''}` : 'No saved outfits yet'}</h2><button class="chip" type="button" id="snew">Start a new outfit</button></div>
     <p class="note">${esc(storeNote)}</p><div class="fits" id="vgrid" style="margin:14px 0"></div>${saved.length ? '' : '<p class="empty">Dress your character, give the outfit a name and press Save. It appears here, worn by your character.</p>'}
     <div class="plan"><div><h3>Open a shared outfit</h3><div class="ask"><input id="code" placeholder="Paste an outfit code or link" aria-label="Outfit code or link" autocomplete="off"><button class="chip" type="button" id="codego" style="height:44px">Open</button></div></div></div>`;
   $('snew').onclick = () => { change({}, ''); outfit = { name: '', slots: {} }; drawOutfit(); toast('Fresh start. Undo brings the old outfit back.'); };
@@ -485,10 +488,10 @@ async function setCharacter(){
 /* ---------- tabs ---------- */
 function setTab(t){
   if (tab === t && !$('p-' + t).hidden) return; tab = t; keep();
-  for (const k of ['looks', 'sets', 'ideas', 'saved']){ $('p-' + k).hidden = k !== t; $('t-' + k).setAttribute('aria-selected', k === t); }
+  for (const k of ['looks', 'sets', 'ideas', 'saved']){ $('p-' + k).hidden = k !== t; $('t-' + k).setAttribute('aria-selected', k === t); if ($('c-' + k)) $('c-' + k).hidden = k !== t; }
   if (!ready) return;
   if (t === 'looks') apply(); if (t === 'sets') drawSets(); if (t === 'ideas'){ plan.keep = null; buildIdeas(); if (!ideas.length) makeIdeas(); } if (t === 'saved') buildSaved();
-  toTop('top');
+  toTop(true);
 }
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.id.slice(2)); };
 $('tabs').onkeydown = e => { if (!/^Arrow(Left|Right)$/.test(e.key)) return; const k = ['looks', 'sets', 'ideas', 'saved'], n = k[(k.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : 3)) % 4]; setTab(n); $('t-' + n).focus(); };
